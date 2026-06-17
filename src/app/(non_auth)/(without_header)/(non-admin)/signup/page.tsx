@@ -426,7 +426,24 @@ export default function SignupPage() {
                   className="text-xs sm:text-sm text-gray-400 font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70"
                 >
                   <div className="text-gray-400">
-                    I agree with the <Link href="/terms-and-conditions" className="hover:underline text-vetarent-orange font-semibold">[Terms of Use]</Link> and <Link href="/privacy-policy" className="hover:underline text-vetarent-orange font-semibold">[Privacy Policy]</Link>
+                    I agree with the{" "}
+                    <Link
+                      href="/terms-and-conditions"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:underline text-vetarent-orange font-semibold"
+                    >
+                      [Terms of Use]
+                    </Link>{" "}
+                    and{" "}
+                    <Link
+                      href="/privacy-policy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="hover:underline text-vetarent-orange font-semibold"
+                    >
+                      [Privacy Policy]
+                    </Link>
                   </div>
                 </Label>
                 {errors.termsAccepted && (
