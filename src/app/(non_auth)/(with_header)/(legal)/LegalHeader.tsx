@@ -26,7 +26,7 @@ export default function PageHeader() {
       case '/faqs':
         return (
           <div className="w-full mx-auto bg-transparent">
-            <h3 className="font-semibold text-2xl xs:text-[2.5rem]">FAQ&apos;s</h3>
+            <h3 className="font-semibold text-2xl xs:text-[2.5rem]">Frequently Asked Questions (FAQ)</h3>
           </div>
         );
       case '/privacy-policy':

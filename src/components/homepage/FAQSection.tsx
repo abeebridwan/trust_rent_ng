@@ -1,62 +1,31 @@
 "use client";
-import { useState } from "react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
 
 const FAQSection = () => {
-  const [openItems, setOpenItems] = useState<string[]>([]);
-  const [viewAllClicked, setViewAllClicked] = useState(false);
-
   const faqs = [
     {
-      question: "What makes Vetarent different from other rental platforms?",
-      answer: "Vetarent is Nigeria's only rental platform that verifies both landlords and tenants before allowing them to list or rent. This drastically reduces fraud and builds trust."
+      question: "What is Vetarent?",
+      answer:
+        "Vetarent is a new rental platform for Nigeria designed to create a safe and trustworthy community for both landlords and tenants. Our core mission is to eliminate rental fraud and uncertainty by verifying the identity of every user and the legitimacy of every property. We are a product of Unique Moehly Multi Concepts Ltd.",
     },
     {
-      question: "How do I get verified as a landlord?",
-      answer: "Getting verified as a landlord involves submitting your identity documents, property ownership documents, and going through our KYC process. Our team reviews all submissions and typically completes verification within 24-48 hours."
+      question: "Why do landlords need to be verified?",
+      answer:
+        "Our mandatory verification process is the foundation of our platform's trust. By verifying your identity and your right to list a property, you are awarded a \"Verified Landlord\" badge. This badge signals to tenants that you are a legitimate, trustworthy property owner, which helps you attract higher-quality applicants and rent your property faster.",
     },
     {
-      question: "Does it cost money to list my property?",
-      answer: "Basic property listing is free. We charge a small commission only when you successfully rent out your property through our platform, ensuring you only pay when you get results."
+      question: "What makes Vetarent different from other rental sites?",
+      answer:
+        "Trust and safety. Unlike other platforms where anyone can post a listing, every single landlord on Vetarent has passed an identity and property verification check. When you see a \"Verified Landlord\" badge, you can be confident that you are dealing with a legitimate property owner, which dramatically reduces your risk of encountering scams.",
     },
     {
-      question: "How do I communicate with Vetarent?",
-      answer: "You can reach us through multiple channels: our in-app chat support, email at support@vetarent.com, or phone support. Our customer service team is available to help you with any questions or issues."
-    }
+      question: "Is Vetarent a real estate agent?",
+      answer:
+        "No, Vetarent is a technology platform that connects verified landlords and verified tenants. We are not agents or brokers. All tenancy agreements and negotiations are conducted directly between the tenant and the landlord. Our role is to provide the secure and trusted environment for that connection to happen.",
+    },
   ];
-
-  const handleViewAll = () => {
-    if (viewAllClicked) {
-      // If all are open, close all
-      setOpenItems([]);
-      setViewAllClicked(false);
-    } else {
-      // Open all items
-      const allItemValues = faqs.map((_, index) => `item-${index}`);
-      setOpenItems(allItemValues);
-      setViewAllClicked(true);
-    }
-  };
-
-  const handleAccordionChange = (value: string) => {
-    setOpenItems(prev => {
-      if (prev.includes(value)) {
-        // Remove the item if it's already open
-        const newOpenItems = prev.filter(item => item !== value);
-        // Update viewAllClicked state based on whether all items are still open
-        setViewAllClicked(newOpenItems.length === faqs.length);
-        return newOpenItems;
-      } else {
-        // Add the item if it's closed
-        const newOpenItems = [...prev, value];
-        // Update viewAllClicked state based on whether all items are now open
-        setViewAllClicked(newOpenItems.length === faqs.length);
-        return newOpenItems;
-      }
-    });
-  };
 
   return (
     <section className="bg-background py-16">
@@ -65,7 +34,7 @@ const FAQSection = () => {
           <div className="text-left md:mb-12">
             <h2 className="text-2xl md:text-4xl font-bold text-foreground md:mb-8 md:!leading-[50px]">
               Frequently Asked <br />
-              Question (FAQ&apos;s)
+              Question (FAQ)
             </h2>
           </div>
 
