@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 import SignOutButton from "@/components/common/signOutButton"
 import GohomePage from "@/components/common/goHomepage"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import RoleSwitchButtons from "@/components/auth/RoleSwitchButtons";
 
 export default async function LandlordDashboardPage() {
   const supabase = await createClient()
@@ -12,6 +13,9 @@ export default async function LandlordDashboardPage() {
   } = await supabase.auth.getUser()
 
   if (!user) redirect("/login")
+  if (user.user_metadata?.role !== "landlord") {
+    redirect("/api/auth/switch-role?role=landlord")
+  }
   
 
   let avatarUrl = user.user_metadata?.avatar_url || null;
@@ -52,6 +56,7 @@ export default async function LandlordDashboardPage() {
         <p className="text-gray-600 mt-2">
           Role: {user.user_metadata?.role || "N/A"}
         </p>
+        <RoleSwitchButtons activeRole={user.user_metadata?.role} />
       </div>
         <div className="flex gap-4 mt-4">
         <GohomePage />

@@ -1,27 +1,30 @@
 import { NextResponse } from "next/server"
 import { createClient, createAdminClient } from "@/utils/supabase/server"
 import { Resend } from "resend"
-import crypto from "crypto"
-import { nextLinkbyRole } from "@/utils/roleRoute"
+import { getRegisteredRoles, nextLinkbyRole } from "@/utils/roleRoute"
 import { getForgotPasswordEmailHtml } from "@/utils/email";
+import {
+  createOtpVerificationToken,
+  hashOtp,
+  isRateLimited,
+  verifyOtpVerificationToken,
+} from "@/utils/authSecurity";
 
 const resend = new Resend(process.env.RESEND_API_KEY!)
-
-// Helper to hash OTP with a random salt
-function hashOtp(otp: string, salt: string) {
-  return crypto
-    .createHmac("sha256", salt)
-    .update(otp)
-    .digest("hex")
-}
 
 export async function POST(req: Request) {
   const clientSupabase = await createClient()
   const adminSupabase = createAdminClient()
-  const { action, email, code, role, password, full_name, avartar_url  } = await req.json()
-  console.log(action, email, code, role, password, full_name, avartar_url, "all sender")
+  const { action, email, code, password, verificationToken  } = await req.json()
 
   if (action === "send") {
+    if (isRateLimited(`forgot-send:${email}`, 5)) {
+      return NextResponse.json(
+        { success: false, message: "Please wait before requesting another code." },
+        { status: 429 }
+      )
+    }
+
     const otp = Math.floor(100000 + Math.random() * 900000).toString()
     const salt = process.env.OTP_SALT!
     const hashedOtp = hashOtp(otp, salt)
@@ -31,11 +34,9 @@ export async function POST(req: Request) {
     try {
       const { data: user, error: userError } = await adminSupabase
         .from('profiles')
-        .select('id, provider')
+        .select('id, providers')
         .eq('email', email)
         .single()
-
-        console.log(user)
 
       if (!user) {
         console.error("Supabase check error:", userError)
@@ -44,7 +45,8 @@ export async function POST(req: Request) {
         { status: 500 })
       } 
 
-      if (user.provider !== "Direct") {
+      const providers = Array.isArray(user.providers) ? user.providers : [];
+      if (!providers.includes("Direct")) {
         return NextResponse.json(
         { success: false, message:  "Different Signup Method used"},
         { status: 500 })
@@ -97,6 +99,13 @@ export async function POST(req: Request) {
   }
 
   if (action === "resend") {
+    if (isRateLimited(`forgot-resend:${email}`, 5)) {
+      return NextResponse.json(
+        { success: false, message: "Please wait before requesting another code." },
+        { status: 429 }
+      )
+    }
+
     const otp = Math.floor(100000 + Math.random() * 900000).toString()
     const salt = process.env.OTP_SALT!
     const hashedOtp = hashOtp(otp, salt)
@@ -115,11 +124,9 @@ export async function POST(req: Request) {
 
       const { data: user, error: userError } = await adminSupabase
         .from('profiles')
-        .select('id, provider')
+        .select('id, providers')
         .eq('email', email)
         .single()
-
-        console.log(user)
 
       if (!user) {
         console.error("Supabase check error:", userError)
@@ -128,7 +135,8 @@ export async function POST(req: Request) {
         { status: 500 })
       } 
 
-      if (user.provider !== "Direct") {
+      const providers = Array.isArray(user.providers) ? user.providers : [];
+      if (!providers.includes("Direct")) {
         return NextResponse.json(
         { success: false, message:  "Different Signup Method used"},
         { status: 500 })
@@ -184,6 +192,10 @@ export async function POST(req: Request) {
     const salt = process.env.OTP_SALT!;
     const hashedEmail = hashOtp(email, salt)
     try {
+      if (isRateLimited(`forgot-verify:${email}`, 10)) {
+        return NextResponse.json({ error: "Too many attempts. Please request a new code." }, { status: 429 });
+      }
+
       const { data: otpRecord, error: otpError } = await adminSupabase
         .from("otps")
         .select("*")
@@ -191,8 +203,6 @@ export async function POST(req: Request) {
         .gte("expires_at", new Date().toISOString())
         .eq("used", false)
         .single();
-        console.log({otpRecord})
-
       if (otpError || !otpRecord) {
         return NextResponse.json({ error: "Invalid or expired code" }, { status: 400 });
       }
@@ -207,7 +217,12 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Invalid code" }, { status: 400 });
       }
 
-      return NextResponse.json({ success: true, proceed: true, exist: false });
+      return NextResponse.json({
+        success: true,
+        proceed: true,
+        exist: false,
+        verificationToken: createOtpVerificationToken(email, "password_reset"),
+      });
 
     } catch (error) {
       console.error("OTP verification error:", error);
@@ -222,11 +237,9 @@ export async function POST(req: Request) {
   if(action === "reset"){
      const { data: user, error: userError } = await adminSupabase
         .from('profiles')
-        .select('id, provider')
+        .select('*')
         .eq('email', email)
         .single()
-
-        console.log(user)
 
      if (!user) {
         console.error("Supabase check error:", userError)
@@ -235,6 +248,9 @@ export async function POST(req: Request) {
         { status: 500 })
       } 
 
+     if (!verifyOtpVerificationToken(verificationToken, email, "password_reset")) {
+        return NextResponse.json({ error: "Password reset verification expired. Please verify your email again." }, { status: 403 })
+      }
 
      const { error: resetError } = await adminSupabase.auth.admin.updateUserById(user.id, {
         password,
@@ -256,10 +272,10 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: signInerror.message }, { status: 400 })
       }
 
-      const next = nextLinkbyRole(role)
+      const roles = getRegisteredRoles(null, user)
+      const next = nextLinkbyRole(roles[0] || "tenant")
       return NextResponse.json({success: true, url:next })
     }
 
   return NextResponse.json({ error: "Invalid action" }, { status: 400 })
 }
-

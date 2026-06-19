@@ -41,6 +41,7 @@ export default function ForgotPasswordPage() {
   const [otp, setOtp] = useState(new Array(6).fill(""));
   const [isResending, setIsResending] = useState(false);
   const [isOtpVerified, setIsOtpVerified] = useState(false);
+  const [verificationToken, setVerificationToken] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
@@ -127,6 +128,7 @@ export default function ForgotPasswordPage() {
     const newdata = await res.json()
     if(newdata.success && newdata.proceed && !newdata.exist){
       toast.success("Your email has been successfully verified!");
+      setVerificationToken(newdata.verificationToken || "");
       setIsOtpVerified(true);
       setIsLoading(false);
       return
@@ -160,7 +162,12 @@ export default function ForgotPasswordPage() {
       const res = await fetch("/api/auth/forget-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "reset", email: userEmail, password: data.password }),
+        body: JSON.stringify({
+          action: "reset",
+          email: userEmail,
+          password: data.password,
+          verificationToken,
+        }),
       })
       const newdata = await res.json()
      

@@ -2,16 +2,34 @@ import { NextResponse } from 'next/server'
 import { createClient, createAdminClient } from '@/utils/supabase/server'
 import { Resend } from 'resend'
 import { getWelcomeEmailHtml } from '@/utils/email'
+import { getPostLoginUrl, getRegisteredRoles, nextLinkbyRole, normalizePublicRole } from '@/utils/roleRoute'
 
 const resend = new Resend(process.env.RESEND_API_KEY!)
 
+async function createRoleProfile(
+  supabase: ReturnType<typeof createAdminClient>,
+  profileId: string,
+  role: string
+) {
+  if (role === "landlord") {
+    return supabase.from("landlord_profiles").insert({ profile_id: profileId });
+  }
+
+  if (role === "tenant") {
+    return supabase.from("tenant_profiles").insert({ profile_id: profileId });
+  }
+
+  return { error: null };
+}
+
 export async function GET(request: Request) {
+const requestOrigin = new URL(request.url).origin
 
 try {
   const { searchParams, origin } = new URL(request.url)
   const code = searchParams.get('code')
   let next = searchParams.get('next') ?? '/properties?search=all'
-  const role = searchParams.get('role') ?? "tenant"
+  const role = normalizePublicRole(searchParams.get('role')) ?? "tenant"
   const flow = searchParams.get('flow') ?? "login"
   console.log(next, role, flow, "callback")
   if (!next.startsWith('/')) {
@@ -26,39 +44,14 @@ try {
     
 
     if (!error && sessionData) {
-      const user = sessionData.user
-
-      // Update auth user metadata with admin client
-      const { data: updatedUserData, error: updateError } = await adminSupabase.auth.admin.updateUserById(user.id, {
-      user_metadata: {
-        ...user.user_metadata, // Keep existing metadata
-        role: role,
-      }
-    })
-
-      if (updateError) {
-        console.error("updateError", updateError)
-        throw new Error("auth user metadata not updated")
-      }
-
-     // ✅ REFRESH THE SESSION with updated metadata
-      const { data: refreshedSession, error: refreshError } = await supabase.auth.refreshSession()
-      
-      if (refreshError) {
-        console.error("Failed to refresh session:", refreshError)
-      } else {
-        //console.log("Session refreshed with new metadata:", refreshedSession.user?.user_metadata)
-      }
-
-      // Use the refreshed user data
-      const currentUser = refreshedSession?.user || updatedUserData.user
+      let currentUser = sessionData.user
       const provider = currentUser.app_metadata.provider === 'google' ? 'Google' : 'Apple'
 
       
       // Create profile if it doesn't exist
       const { data: existingProfile } = await supabase
         .from('profiles')
-        .select('id, role, provider')
+        .select('*')
         .eq('id', currentUser.id)
         .single()
 
@@ -69,11 +62,41 @@ try {
           await supabase.from('profiles').insert({
             id: currentUser.id,
             name: currentUser.user_metadata.full_name || currentUser.email,
-            role: currentUser.user_metadata.role,
+            roles: [role],
             email: currentUser.email,
             avatar_url: currentUser.user_metadata.avatar_url || null,
-            provider:provider
+            providers: [provider],
             })
+
+            const { error: roleProfileError } = await createRoleProfile(
+              adminSupabase,
+              currentUser.id,
+              role
+            );
+
+            if (roleProfileError) {
+              console.error("roleProfileError", roleProfileError)
+              throw new Error("role profile not created")
+            }
+
+            const { data: updatedSignupUser, error: signupUpdateError } = await adminSupabase.auth.admin.updateUserById(currentUser.id, {
+              user_metadata: {
+                ...currentUser.user_metadata,
+                role,
+                roles: [role],
+              },
+            })
+
+            if (signupUpdateError) {
+              console.error("signupUpdateError", signupUpdateError)
+              throw new Error("auth user metadata not updated")
+            }
+
+            const { data: refreshedSignupSession, error: refreshSignupError } = await supabase.auth.refreshSession()
+            if (refreshSignupError) {
+              console.error("Failed to refresh signup session:", refreshSignupError)
+            }
+            currentUser = refreshedSignupSession?.user || updatedSignupUser.user || currentUser
 
             // Send welcome email
           try {
@@ -102,14 +125,35 @@ try {
           }
         } else {
           // Profile exists → check provider mismatch
-          if (existingProfile.provider === "Direct") {
+          const registeredRoles = getRegisteredRoles(currentUser.user_metadata, existingProfile)
+          const providers = Array.isArray(existingProfile.providers)
+            ? existingProfile.providers
+            : [];
+          const updatedProviders = providers.includes(provider)
+            ? providers
+            : [...providers, provider];
+
+          if (updatedProviders.length !== providers.length) {
+            const { error: providerUpdateError } = await adminSupabase
+              .from("profiles")
+              .update({ providers: updatedProviders })
+              .eq("id", currentUser.id);
+
+            if (providerUpdateError) {
+              console.error("providerUpdateError", providerUpdateError)
+              throw new Error("profile providers not updated")
+            }
+          }
+
+          if (providers.includes("Direct")) {
             
             console.log('Profile exist and not google')
              // Update auth user metadata with admin client
-            const { error: updateError } = await adminSupabase.auth.admin.updateUserById(user.id, {
+            const { error: updateError } = await adminSupabase.auth.admin.updateUserById(currentUser.id, {
             user_metadata: {
-              ...user.user_metadata, // Keep existing metadata
-              role: existingProfile.role,
+              ...currentUser.user_metadata, // Keep existing metadata
+              role: registeredRoles[0] || currentUser.user_metadata.role,
+              roles: registeredRoles,
             }
           })
           if (updateError) {
@@ -119,46 +163,36 @@ try {
           }
 
           //refresh data
-          const { error: refreshError } = await supabase.auth.refreshSession()
+          const { data: refreshedExistingSession, error: refreshError } = await supabase.auth.refreshSession()
       
           if (refreshError) {
             console.error("Failed to refresh session:", refreshError)
           } else {
             //console.log("Session refreshed with new metadata:", refreshedSession.user?.user_metadata)
           }
+          currentUser = refreshedExistingSession?.user || currentUser
         }
 
       const forwardedHost = request.headers.get('x-forwarded-host') 
       const isLocalEnv = process.env.NODE_ENV === 'development'
 
-      // Determine redirect based on role
-      const existingRole = existingProfile?.role 
-      let finalRedirect = '/'
-      
-      switch (existingRole) {
-        case 'landlord':
-          finalRedirect = '/landlord/dashboard'
-          break
-        case 'tenant':
-          finalRedirect = '/properties?search=all'
-          break
-        default:
-          finalRedirect = '/properties?search=all'
-      }
+      const finalRedirect = existingProfile
+        ? getPostLoginUrl(currentUser.user_metadata, existingProfile)
+        : nextLinkbyRole(role)
 
       if (isLocalEnv) {
-        if(existingRole){
+        if(existingProfile){
           return NextResponse.redirect(`${origin}${finalRedirect}`)
         }
         return NextResponse.redirect(`${origin}${next}`)
       } else if (forwardedHost) {
-        if(existingRole){
+        if(existingProfile){
           return NextResponse.redirect(`https://${forwardedHost}${finalRedirect}`)
         }
         return NextResponse.redirect(`https://${forwardedHost}${next}`)
       } else {
-        if(existingRole){
-          return NextResponse.redirect(`${origin}${existingRole}`)
+        if(existingProfile){
+          return NextResponse.redirect(`${origin}${finalRedirect}`)
         }
         return NextResponse.redirect(`${origin}${next}`)
       }
@@ -166,7 +200,8 @@ try {
   }
   } catch (err) {
     console.error(err)
-    return NextResponse.redirect(`${origin}/signup`)
+    return NextResponse.redirect(`${requestOrigin}/signup`)
   }
   
+  return NextResponse.redirect(`${requestOrigin}/login`)
 }

@@ -1,18 +1,31 @@
 import { NextResponse } from "next/server"
 import { createClient, createAdminClient } from "@/utils/supabase/server"
 import { Resend } from "resend"
-import crypto from "crypto"
-import { nextLinkbyRole } from "@/utils/roleRoute"
+import { nextLinkbyRole, normalizePublicRole } from "@/utils/roleRoute"
 import { getEmailHtml, getWelcomeEmailHtml } from "@/utils/email";
+import {
+  createOtpVerificationToken,
+  hashOtp,
+  isRateLimited,
+  verifyOtpVerificationToken,
+} from "@/utils/authSecurity";
 
 const resend = new Resend(process.env.RESEND_API_KEY!)
 
-// Helper to hash OTP with a random salt
-function hashOtp(otp: string, salt: string) {
-  return crypto
-    .createHmac("sha256", salt)
-    .update(otp)
-    .digest("hex")
+async function createRoleProfile(
+  supabase: ReturnType<typeof createAdminClient>,
+  profileId: string,
+  role: string
+) {
+  if (role === "landlord") {
+    return supabase.from("landlord_profiles").insert({ profile_id: profileId });
+  }
+
+  if (role === "tenant") {
+    return supabase.from("tenant_profiles").insert({ profile_id: profileId });
+  }
+
+  return { error: null };
 }
 
 export async function POST(req: Request) {
@@ -22,7 +35,7 @@ export async function POST(req: Request) {
   // Detect if request is JSON or FormData
   const contentType = req.headers.get("content-type") || ""
 
-  let action, email, code, role, password, full_name,  avatarFile
+  let action, email, code, role, password, full_name, verificationToken, avatarFile
 
   if (contentType.includes("application/json")) {
     const body = await req.json()
@@ -32,6 +45,7 @@ export async function POST(req: Request) {
     role = body.role
     password = body.password
     full_name = body.full_name
+    verificationToken = body.verificationToken
   } else if (contentType.includes("multipart/form-data")) {
     const formData = await req.formData()
     action = formData.get("action") as string
@@ -39,12 +53,19 @@ export async function POST(req: Request) {
     role = formData.get("role") as string
     password = formData.get("password") as string
     full_name = formData.get("full_name") as string
+    verificationToken = formData.get("verificationToken") as string
     avatarFile = formData.get("avatar") as File | null
   }
-  console.log(action, email, code, role, password,  "all sender")
 
 
   if (action === "send") {
+    if (isRateLimited(`signup-send:${email}`, 5)) {
+      return NextResponse.json(
+        { success: false, proceed: false, exist: false, message: "Please wait before requesting another code." },
+        { status: 429 }
+      )
+    }
+
     const otp = Math.floor(100000 + Math.random() * 900000).toString()
     const salt = process.env.OTP_SALT!
     const hashedOtp = hashOtp(otp, salt)
@@ -58,10 +79,7 @@ export async function POST(req: Request) {
         .eq('email', email)
         .single()
 
-      console.log({existingUser})
-
       if (existingUser) {
-        console.error("Existing user error");
         return NextResponse.json({ proceed: false, exist: true });
       }
   
@@ -113,6 +131,13 @@ export async function POST(req: Request) {
 
 
   if (action === "resend") {
+    if (isRateLimited(`signup-resend:${email}`, 5)) {
+      return NextResponse.json(
+        { success: false, message: "Please wait before requesting another code." },
+        { status: 429 }
+      )
+    }
+
     const otp = Math.floor(100000 + Math.random() * 900000).toString()
     const salt = process.env.OTP_SALT!
     const hashedOtp = hashOtp(otp, salt)
@@ -175,6 +200,10 @@ export async function POST(req: Request) {
 
   if (action === "verify") {
     try {
+      if (isRateLimited(`signup-verify:${email}`, 10)) {
+        return NextResponse.json({ error: "Too many attempts. Please request a new code." }, { status: 429 });
+      }
+
       const salt = process.env.OTP_SALT!;
       const hashedEmail = hashOtp(email, salt)
 
@@ -200,7 +229,12 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: "Invalid code" }, { status: 400 });
       }
     
-      return NextResponse.json({ success: true, proceed: true, exist: false });
+      return NextResponse.json({
+        success: true,
+        proceed: true,
+        exist: false,
+        verificationToken: createOtpVerificationToken(email, "signup"),
+      });
           
     } catch (error) {
       console.error("OTP verification error:", error);
@@ -213,6 +247,15 @@ export async function POST(req: Request) {
 
 
   if(action === "proceed"){
+    const signupRole = normalizePublicRole(role)
+
+    if (!signupRole) {
+      return NextResponse.json({ error: "Invalid signup role" }, { status: 400 })
+    }
+
+    if (!verifyOtpVerificationToken(verificationToken, email, "signup")) {
+      return NextResponse.json({ error: "Email verification expired. Please verify your email again." }, { status: 403 })
+    }
 
      const { data: newUser, error: newUserError } = await adminSupabase.auth.admin.createUser({
         email,
@@ -220,7 +263,8 @@ export async function POST(req: Request) {
         email_confirm: true,
         user_metadata: {
           full_name: full_name, 
-          role: role,
+          role: signupRole,
+          roles: [signupRole],
         }
       })
 
@@ -232,7 +276,6 @@ export async function POST(req: Request) {
 
       if (newUser) {
         const user = newUser.user
-        console.log({user})
         let avatarPath: string | null = null
 
         if (avatarFile) {
@@ -267,15 +310,26 @@ export async function POST(req: Request) {
         const {error: insertError} = await adminSupabase.from('profiles').insert({
           id: user.id,
           name: full_name,
-          role: role,
+          roles: [signupRole],
           email: user.email,
           avatar_url: avatarPath,
-          provider:"Direct"
+          providers:["Direct"]
         })
 
         if (insertError) {
           console.error("insertError", insertError)
           return NextResponse.json({ error: insertError.message }, { status: 400 })
+        }
+
+        const { error: roleProfileError } = await createRoleProfile(
+          adminSupabase,
+          user.id,
+          signupRole
+        );
+
+        if (roleProfileError) {
+          console.error("roleProfileError", roleProfileError)
+          return NextResponse.json({ error: roleProfileError.message }, { status: 400 })
         }
 
         // Send welcome email
@@ -308,7 +362,7 @@ export async function POST(req: Request) {
           return NextResponse.json({ error: signInerror.message }, { status: 400 })
         }
 
-        const next = nextLinkbyRole(role)
+        const next = nextLinkbyRole(signupRole)
         
        return NextResponse.json({success: true, url:next })
         
@@ -317,4 +371,3 @@ export async function POST(req: Request) {
 
   return NextResponse.json({ error: "Invalid action" }, { status: 400 })
 }
-

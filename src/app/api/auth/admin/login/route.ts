@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createClient } from '@/utils/supabase/server'
+import { createAdminClient, createClient } from '@/utils/supabase/server'
+import { getRegisteredRoles } from '@/utils/roleRoute'
 
 export async function POST(request: NextRequest) {
   try {
@@ -14,6 +15,7 @@ export async function POST(request: NextRequest) {
     }
 
     const supabase = await createClient()
+    const adminSupabase = createAdminClient()
 
     // Sign in the user
     const { data, error } = await supabase.auth.signInWithPassword({
@@ -30,16 +32,6 @@ export async function POST(request: NextRequest) {
     }
 
     if (data.user) {
-      const role = data.user.user_metadata?.role || 'tenant'
-      console.log("daat", data)
-      // Only allow admins
-      if (role !== 'admin') {
-        return NextResponse.json(
-          { error: 'Access denied. Admins only.' },
-          { status: 403 }
-        )
-      }
-
       // Optionally fetch admin profile data
       const { data: profile, error: profileError } = await supabase
         .from('profiles')
@@ -52,6 +44,36 @@ export async function POST(request: NextRequest) {
         return NextResponse.json(
         { success: false, message:  "Profile does not exist"},
         { status: 500 })
+      }
+
+      const role = data.user.user_metadata?.role || 'tenant'
+      const roles = getRegisteredRoles(data.user.user_metadata, profile)
+      console.log("daat", data)
+      // Only allow admins
+      if (role !== 'admin' && !roles.includes('admin')) {
+        return NextResponse.json(
+          { error: 'Access denied. Admins only.' },
+          { status: 403 }
+        )
+      }
+
+      if (!roles.includes('admin') || !data.user.user_metadata?.roles?.includes?.('admin')) {
+        const syncedRoles = Array.from(new Set([...roles, 'admin']))
+        const { error: updateError } = await adminSupabase.auth.admin.updateUserById(data.user.id, {
+          user_metadata: {
+            ...data.user.user_metadata,
+            role,
+            roles: syncedRoles,
+          },
+        })
+
+        if (updateError) {
+          console.error('Admin metadata sync error:', updateError)
+          return NextResponse.json(
+            { error: 'Unable to sync admin access. Please try again.' },
+            { status: 500 }
+          )
+        }
       }
 
       const next = '/admin/dashboard'

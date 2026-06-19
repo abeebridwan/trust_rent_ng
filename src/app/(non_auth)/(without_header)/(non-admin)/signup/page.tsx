@@ -14,10 +14,7 @@ import Image from "next/image";
 import Logo1 from "@/assets/Logo/Logo-1.png";
 import GoogleLogo from "@/assets/Icons/Google.png";
 import AppleLogo from "@/assets/Icons/Apple.png";
-import LandlordSelected from "@/assets/Icons/Landlord Selected.png";
-import LandlordUnselected from "@/assets/Icons/Landlord Unselected.png";
-import TenantSelected from "@/assets/Icons/Tenant selected.png";
-import TenantUnselected from "@/assets/Icons/Tenant Unselected.png";
+import RoleSelectionCards from "@/components/auth/RoleSelectionCards";
 import { Eye, EyeOff } from "lucide-react";
 import { useState, useRef } from "react";
 import { useForm, Controller } from "react-hook-form";
@@ -72,6 +69,7 @@ export default function SignupPage() {
   const [otp, setOtp] = useState(new Array(6).fill(""));
   const [isResending, setIsResending] = useState(false);
   const [userEmail, setUserEmail] = useState("");
+  const [verificationToken, setVerificationToken] = useState("");
   const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const router = useRouter();
   const [selectedRole, setSelectedRole] = useState<"landlord" | "tenant" | null>(
@@ -198,6 +196,7 @@ export default function SignupPage() {
     //console.log({newdata})
     if(newdata.success && newdata.proceed && !newdata.exist){
       toast.success("Your email has been successfully verified!");
+      setVerificationToken(newdata.verificationToken || "");
       setIsOtpVerified(true);
       setIsLoading(false);
       return
@@ -235,6 +234,7 @@ export default function SignupPage() {
       formData.append("role", selectedRole ?? "");
       formData.append("password", user.password);
       formData.append("full_name", user.fullName);
+      formData.append("verificationToken", verificationToken);
 
       if (selectedFile) {
         formData.append("avatar", selectedFile); 
@@ -542,42 +542,10 @@ export default function SignupPage() {
           </div>
         ) : (
           <div className="text-center px-4">
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div
-                className={cn(
-                  "w-full sm:w-[239px] h-[137px] flex flex-col items-center justify-center cursor-pointer",
-                  selectedRole === "landlord"
-                    ? "border-2 border-vetarent-blue bg-white"
-                    : "bg-[#F3F6FA] opacity-100"
-                )}
-                onClick={() => setSelectedRole("landlord")}
-              >
-                <Image 
-                  src={selectedRole === "landlord" ? LandlordSelected : LandlordUnselected} 
-                  alt="Landlord" 
-                  width={66} 
-                  height={66} 
-                />
-                <p className="font-semibold mt-2">Landlord</p>
-              </div>
-              <div
-                className={cn(
-                  "w-full sm:w-[239px] h-[137px] flex flex-col items-center justify-center cursor-pointer",
-                  selectedRole === "tenant"
-                    ? "border-2 border-vetarent-blue bg-white"
-                    : "bg-[#F3F6FA] opacity-100"
-                )}
-                onClick={() => setSelectedRole("tenant")}
-              >
-                <Image 
-                  src={selectedRole === "tenant" ? TenantSelected : TenantUnselected} 
-                  alt="Tenant" 
-                  width={66} 
-                  height={66} 
-                />
-                <p className="font-semibold mt-2">Tenant</p>
-              </div>
-            </div>
+            <RoleSelectionCards
+              selectedRole={selectedRole}
+              onRoleChange={setSelectedRole}
+            />
             <Button
               onClick={handleProceed}
               className="mt-4 w-full h-12 bg-[#0D47A1] text-white font-semibold text-sm sm:text-base rounded-none shadow-[inset_4px_8px_8px_rgba(255,255,255,0.25),inset_-4px_-8px_8px_rgba(0,0,0,0.25)] hover:bg-[#1565C0] transition-all duration-200"

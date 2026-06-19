@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/utils/supabase/server'
-import { nextLinkbyRole } from "@/utils/roleRoute"
+import { getPostLoginUrl } from "@/utils/roleRoute"
 
 export async function POST(request: NextRequest) {
   try {
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
         { status: 500 })
       }
       
-      const next = nextLinkbyRole(data.user.user_metadata.role)
+      const next = getPostLoginUrl(data.user.user_metadata, profile)
         
       return NextResponse.json({
         message: 'success',

@@ -50,21 +50,28 @@ export async function middleware(request: NextRequest) {
     // 🔑 Role-based restrictions
     if (user) {
       const role = user.user_metadata?.role || 'tenant' // default fallback
+      const metadataRoles = user.user_metadata?.roles
+      const roles = Array.isArray(metadataRoles)
+        ? metadataRoles
+        : typeof metadataRoles === 'string'
+          ? metadataRoles.split(',').map((item) => item.trim())
+          : []
+      const isAdmin = role === 'admin' || roles.includes('admin')
 
       // Skip role checks for auth routes
       if (!authRoutes.includes(request.nextUrl.pathname)) {
         // Landlord cannot access tenant routes
-        if (role === 'landlord' && request.nextUrl.pathname.startsWith('/properties')) {
+        if (!isAdmin && role === 'landlord' && request.nextUrl.pathname.startsWith('/properties')) {
           return NextResponse.redirect(new URL('/landlord/dashboard', request.url))
         }
 
         // Tenant cannot access landlord routes
-        if (role === 'tenant' && request.nextUrl.pathname.startsWith('/landlord')) {
+        if (!isAdmin && role === 'tenant' && request.nextUrl.pathname.startsWith('/landlord')) {
           return NextResponse.redirect(new URL('/properties?search=all', request.url))
         }
 
         // Only admins can access /admin
-        if (role !== 'admin' && request.nextUrl.pathname.startsWith('/admin')) {
+        if (!isAdmin && request.nextUrl.pathname.startsWith('/admin')) {
           return NextResponse.redirect(new URL('/', request.url))
         }
       }
@@ -80,7 +87,7 @@ export async function middleware(request: NextRequest) {
             redirectPath = '/properties?search=all'
             break
           case 'admin':
-            redirectPath = '/admin/dashboard'
+            redirectPath = '/select-role'
             break
           default:
             redirectPath = '/properties?search=all'

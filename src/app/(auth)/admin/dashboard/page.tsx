@@ -4,6 +4,7 @@ import SignOutButton from "@/components/common/signOutButton"
 import GohomePage from "@/components/common/goHomepage"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { isAdminRole } from "@/utils/roleRoute";
 
 export default async function AdminDashboard() {
   const supabase = await createClient()
@@ -14,7 +15,16 @@ export default async function AdminDashboard() {
   } = await supabase.auth.getUser()
 
   if (!user) redirect("/login")
-  console.log(user)  
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("*")
+    .eq("id", user.id)
+    .single()
+
+  if (!isAdminRole(user.user_metadata, profile)) {
+    redirect("/")
+  }
 
   let avatarUrl = user.user_metadata?.avatar_url || null;
   if (avatarUrl && !avatarUrl.startsWith('https://')) {
@@ -57,7 +67,7 @@ export default async function AdminDashboard() {
               email: {user.email || "N/A"}
             </p>
             <p className="text-gray-600">
-              Role: {user.user_metadata?.role || "N/A"}
+              Active role: {user.user_metadata?.role || "N/A"}
             </p>
           </div>
         </CardContent>
