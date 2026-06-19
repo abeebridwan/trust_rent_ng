@@ -241,8 +241,8 @@ const Footer = () => {
         </div>
 
         {/* Bottom Bar */}
-        <div className="border-t-2 border-white/40 pt-4 text-center">
-          <p className="text-white text-xs sm:text-sm md:text-base font-medium">
+        <div className="border-t-2 border-white/40 pt-4 px-4 text-center">
+          <p className="mx-auto max-w-5xl text-white text-xs sm:text-sm md:text-base font-medium leading-relaxed">
             Vetarent, Copyright © 2025 Unique Moehly Multi Concepts Ltd. All rights reserved.
           </p>
         </div>
